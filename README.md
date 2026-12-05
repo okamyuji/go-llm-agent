@@ -657,11 +657,11 @@ providers:
       output_per_million_jpy: 1800
 agent:
   budget:
-    session_max_tokens: 200000
+    session_max_tokens: 2000000
     daily_max_cost_jpy: 1000
 ```
 
-予算上限を超える呼び出しは `billing.ErrBudgetExceeded` で停止します。0は無制限の指定です。
+予算上限を超える呼び出しは `billing.ErrBudgetExceeded` で停止します。0は無制限の指定です。`session_max_tokens`は、セッション中の各呼び出しの入力と出力を足し上げた値と比べます。呼び出しのたびに履歴全体を送るので、長い会話では入力が積み上がります。
 
 HTTP API は `/v1/usage` エンドポイントを提供します。`?session=<id>` でセッション単位、`?date=YYYY-MM-DD`（UTC）で日次の集計をJSONで返します。
 

@@ -35,9 +35,11 @@ providers:
       output_per_million_jpy: 1800
 agent:
   budget:
-    session_max_tokens: 200000
+    session_max_tokens: 2000000
     daily_max_cost_jpy: 1000
 ```
+
+`session_max_tokens`はセッション中の各呼び出しの入力と出力の合計です。呼び出しのたびに履歴全体を送るため、Claudeの圧縮閾値（150000トークン）の近くでは1回で15万トークン前後を使います。設定例の2000000はanthropicの入力単価480円で約960円に当たり、`daily_max_cost_jpy`の1000円と同じ規模です。
 
 ### 5.3 公開インターフェース
 
