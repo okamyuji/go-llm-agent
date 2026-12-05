@@ -81,12 +81,14 @@ func (s *service) runReAct(ctx context.Context, in Input, out chan<- Event) erro
 	if err != nil {
 		return emitFail(out, err)
 	}
-	st, err := s.newReactState(ctx, in)
+	// 自動 Web 実行、追加説明の選別、言語仕様の注入はローカルモデル向けの補助で、Claude には使わない
+	isClaude := prov.Name() == "anthropic"
+	st, err := s.newReactState(ctx, in, isClaude)
 	if err != nil {
 		return emitFail(out, err)
 	}
 	tools, tc, allowAutomaticWebTools := s.resolveToolPlan(in)
-	if allowAutomaticWebTools && requiresWebSearch(st.msgs) {
+	if !isClaude && allowAutomaticWebTools && requiresWebSearch(st.msgs) {
 		if werr := s.runAutomaticWebTools(ctx, in, st, out); werr != nil {
 			return emitFail(out, werr)
 		}
@@ -132,12 +134,12 @@ func (s *service) runReAct(ctx context.Context, in Input, out chan<- Event) erro
 }
 
 // newReactState system プロンプト付加・enricher 適用・入力スキャンを行い初期状態を組み立てる
-func (s *service) newReactState(ctx context.Context, in Input) (*reactState, error) {
+func (s *service) newReactState(ctx context.Context, in Input, isClaude bool) (*reactState, error) {
 	msgs := append([]llm.Message{}, in.Messages...)
 	if in.SystemPrompt != "" {
 		msgs = append([]llm.Message{{Role: llm.RoleSystem, Content: in.SystemPrompt}}, msgs...)
 	}
-	if s.enricher != nil {
+	if s.enricher != nil && !isClaude {
 		enriched, enrichErr := s.enricher(ctx, msgs)
 		if enrichErr != nil {
 			slog.WarnContext(ctx, "context enricher failed, proceeding without enrichment", "err", enrichErr)
@@ -155,7 +157,7 @@ func (s *service) newReactState(ctx context.Context, in Input) (*reactState, err
 	return &reactState{
 		msgs:                      msgs,
 		turnMessageStart:          len(msgs),
-		expansionRequested:        requiresExpandedAnswer(msgs),
+		expansionRequested:        !isClaude && requiresExpandedAnswer(msgs),
 		priorAssistantContent:     latestPriorAssistantContent(msgs),
 		expansionGroundingContent: latestToolResultContent(msgs, "web_fetch"),
 		maxValidationRetries:      maxValidationRetries,
@@ -254,7 +256,7 @@ func (s *service) invokeAutomaticTool(ctx context.Context, sessionID string, st 
 	outcome := s.executeOne(ctx, sessionID, call)
 	s.emitter.ToolResult(ctx, outcome.CallID, outcome.Name, outcome.Content, outcome.IsError, outcome.Duration)
 	out <- Event{Kind: EventToolResult, ToolResult: &ToolResult{CallID: outcome.CallID, Name: outcome.Name, Content: outcome.Content, IsError: outcome.IsError}}
-	st.msgs = append(st.msgs, llm.Message{Role: llm.RoleTool, Content: outcome.Content, ToolCallID: call.ID, Name: call.Name})
+	st.msgs = append(st.msgs, llm.Message{Role: llm.RoleTool, Content: outcome.Content, ToolCallID: call.ID, Name: call.Name, IsError: outcome.IsError})
 	return outcome
 }
 
@@ -308,6 +310,9 @@ func (s *service) accumulateStreamEvent(acc *streamAccumulator, ev llm.StreamEve
 	if ev.ToolCall != nil {
 		acc.call = ev.ToolCall
 		out <- Event{Kind: EventToolCall, ToolCall: ev.ToolCall}
+	}
+	if ev.Finish == "max_tokens" {
+		slog.Warn("llm response truncated by max_tokens")
 	}
 	if ev.Usage != nil {
 		acc.usage = ev.Usage
@@ -499,14 +504,14 @@ func (s *service) executeAndRecord(ctx context.Context, st *reactState, t tool.T
 	out <- Event{Kind: EventToolResult, ToolResult: tr}
 	// 02 番設計書 履歴へ積むツール結果だけを上限文字数まで切り詰める。
 	// EventToolResult で通知済みの tr.Content (全文) は変更しない。
-	st.msgs = append(st.msgs, llm.Message{Role: llm.RoleTool, Content: TruncateToolResult(tr.Content, s.toolResultLimitMaxChars), ToolCallID: call.ID, Name: call.Name})
+	st.msgs = append(st.msgs, llm.Message{Role: llm.RoleTool, Content: TruncateToolResult(tr.Content, s.toolResultLimitMaxChars), ToolCallID: call.ID, Name: call.Name, IsError: tr.IsError})
 }
 
 // appendToolError 拒否・検証失敗をツール結果として通知し履歴へ積む
 func (st *reactState) appendToolError(out chan<- Event, call *llm.ToolCall, content string) {
 	tr := &ToolResult{CallID: call.ID, Name: call.Name, Content: content, IsError: true}
 	out <- Event{Kind: EventToolResult, ToolResult: tr}
-	st.msgs = append(st.msgs, llm.Message{Role: llm.RoleTool, Content: tr.Content, ToolCallID: call.ID, Name: call.Name})
+	st.msgs = append(st.msgs, llm.Message{Role: llm.RoleTool, Content: tr.Content, ToolCallID: call.ID, Name: call.Name, IsError: true})
 }
 
 func automaticToolChoice(tc *llm.ToolChoice) bool {
