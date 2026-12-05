@@ -21,6 +21,8 @@ type Message struct {
 	ToolCalls  []ToolCall
 	ToolCallID string
 	Name       string
+	// IsError RoleTool の結果が失敗か
+	IsError bool
 }
 
 // Image メッセージに添付する画像

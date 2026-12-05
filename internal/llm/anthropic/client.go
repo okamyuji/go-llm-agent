@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -74,6 +75,7 @@ type msgPayloadBlock struct {
 	Input     json.RawMessage `json:"input,omitempty"`
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   string          `json:"content,omitempty"`
+	IsError   bool            `json:"is_error,omitempty"`
 }
 
 type toolDecl struct {
@@ -177,6 +179,7 @@ func toPayload(req llm.ChatRequest, stream bool) msgPayload {
 					Type:      "tool_result",
 					ToolUseID: m.ToolCallID,
 					Content:   m.Content,
+					IsError:   m.IsError,
 				}},
 			})
 			continue
@@ -200,8 +203,13 @@ func toPayload(req llm.ChatRequest, stream bool) msgPayload {
 			Name: t.Name, Description: t.Description, InputSchema: t.Schema,
 		})
 	}
-	if req.ToolChoice != nil {
-		p.ToolChoice = toolChoiceJSON(req.ToolChoice)
+	if len(p.Tools) > 0 {
+		tc := toolChoiceJSON(cmp.Or(req.ToolChoice, &llm.ToolChoice{}))
+		// agent ループは 1 応答につき最後の 1 件だけを実行し、残りを黙って捨てる
+		if tc["type"] != "none" {
+			tc["disable_parallel_tool_use"] = true
+		}
+		p.ToolChoice = tc
 	}
 	return p
 }
@@ -210,7 +218,7 @@ func toPayload(req llm.ChatRequest, stream bool) msgPayload {
 // Anthropic は {"type":"auto"} / {"type":"any"} / {"type":"none"} / {"type":"tool","name":"..."}
 // の 4 種類を受け付ける。"none" は明示的に type=none を返し、tools 全体の挙動を制御する
 // 未知の Mode は auto にフォールバックし、設定ミスを発見しやすくするため警告ログを残す
-func toolChoiceJSON(tc *llm.ToolChoice) any {
+func toolChoiceJSON(tc *llm.ToolChoice) map[string]any {
 	switch tc.Mode {
 	case "auto", "":
 		return map[string]any{"type": "auto"}

@@ -129,8 +129,10 @@ agent:
         # 同じ形式で公式ドキュメント URL を列挙する
   # 予算上限。0 は無制限を意味し、上限到達時は agent.Run が ErrBudgetExceeded で停止する。
   # storage.sessions_dir 配下に billing.jsonl が追記される。
+  # session_max_tokens は各呼び出しの入力と出力の合計を足し上げる。呼び出しごとに履歴全体を
+  # 送るので、Claude の圧縮閾値 (150000) 付近では数回で尽きる。日次上限と同じ規模にしている。
   budget:
-    session_max_tokens: 200000
+    session_max_tokens: 2000000
     daily_max_cost_jpy: 1000
   # tool_choice の既定値。mode は auto / required / none / tool のいずれか。
   # tool 指定時は name にツール名を入れる。

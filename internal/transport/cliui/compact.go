@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/okamyuji/go-llm-agent/internal/agent"
@@ -25,6 +26,10 @@ func (r *REPL) shouldCompact(lastInputTokens int) bool {
 		return false
 	}
 	threshold := int(float64(c.ContextWindowTokens) * c.TriggerRatio)
+	// Claude API の圧縮の既定値 (150000) に合わせる。設定の既定値はローカルモデルの文脈長が前提
+	if strings.Contains(r.model, "claude-") {
+		threshold = max(threshold, 150_000)
+	}
 	return lastInputTokens >= threshold
 }
 

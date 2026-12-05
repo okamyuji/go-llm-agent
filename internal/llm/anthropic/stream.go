@@ -18,6 +18,7 @@ type streamReader struct {
 	scan   *bufio.Scanner
 	closed bool
 	curTC  *llm.ToolCall
+	usage  llm.Usage
 }
 
 // Stream Anthropic に SSE で問い合わせ ChatStream を返す
@@ -71,8 +72,12 @@ type sseEvent struct {
 		PartialJSON string `json:"partial_json"`
 		StopReason  string `json:"stop_reason,omitempty"`
 	} `json:"delta,omitempty"`
+	Message *struct {
+		Usage struct {
+			InputTokens int `json:"input_tokens"`
+		} `json:"usage"`
+	} `json:"message,omitempty"`
 	Usage *struct {
-		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
 	} `json:"usage,omitempty"`
 }
@@ -96,9 +101,13 @@ func (r *streamReader) Recv() (llm.StreamEvent, bool) {
 			return llm.StreamEvent{Err: err}, true
 		}
 		switch ev.Type {
+		case "message_start":
+			if ev.Message != nil {
+				r.usage.InputTokens = ev.Message.Usage.InputTokens
+			}
 		case "content_block_start":
 			if ev.ContentBlock != nil && ev.ContentBlock.Type == "tool_use" {
-				r.curTC = &llm.ToolCall{ID: ev.ContentBlock.ID, Name: ev.ContentBlock.Name, Arguments: json.RawMessage("{}")}
+				r.curTC = &llm.ToolCall{ID: ev.ContentBlock.ID, Name: ev.ContentBlock.Name}
 			}
 		case "content_block_delta":
 			if ev.Delta != nil {
@@ -113,11 +122,20 @@ func (r *streamReader) Recv() (llm.StreamEvent, bool) {
 			if r.curTC != nil {
 				tc := *r.curTC
 				r.curTC = nil
+				if len(tc.Arguments) == 0 {
+					tc.Arguments = json.RawMessage("{}")
+				}
 				return llm.StreamEvent{ToolCall: &tc}, true
 			}
 		case "message_delta":
 			if ev.Delta != nil && ev.Delta.StopReason != "" {
-				return llm.StreamEvent{Finish: ev.Delta.StopReason}, true
+				out := llm.StreamEvent{Finish: ev.Delta.StopReason}
+				if ev.Usage != nil {
+					r.usage.OutputTokens = ev.Usage.OutputTokens
+					usage := r.usage
+					out.Usage = &usage
+				}
+				return out, true
 			}
 		case "message_stop":
 			return llm.StreamEvent{}, false
