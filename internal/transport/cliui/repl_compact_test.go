@@ -217,8 +217,33 @@ func TestREPL_CompactionTimeout_SkipsAndContinues(t *testing.T) {
 	t.Cleanup(restore)
 	opts := autoOptions()
 	opts.TriggerRatio = 1.0
-	got := runCompactREPL(t, &usageSvc{usages: [][]int{{10}, {10}, {10}}},
-		compactReg{p: &compactProv{summary: "要約", delay: 2 * time.Second}}, opts, "q1\nq2\n/compact\nq3\n")
+	// 圧縮中に届いたバイトは読み捨てる仕様のため、q3 は警告の表示後に書き込む。
+	// 一括で流すと、q3 が生成中の pushback より先に圧縮中の pump へ届いたとき
+	// 読み捨てられて後続ターンが走らない (負荷の高い CI で起きる)
+	pr, pw := io.Pipe()
+	out := newMarkerWriter("[compact] 警告: 圧縮が")
+	r := cliui.NewREPL(&usageSvc{usages: [][]int{{10}, {10}, {10}}}, cliui.Options{
+		Model:          "fake/m",
+		In:             pr,
+		Out:            out,
+		DisableSpinner: true,
+		Registry:       compactReg{p: &compactProv{summary: "要約", delay: 2 * time.Second}},
+		Compaction:     opts,
+	})
+	go func() {
+		_, _ = pw.Write([]byte("q1\nq2\n/compact\n"))
+		select {
+		case <-out.ch:
+		case <-time.After(3 * time.Second):
+		}
+		_, _ = pw.Write([]byte("q3\n"))
+		_ = pw.Close()
+	}()
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_ = pr.Close()
+	got := out.String()
 	if !strings.Contains(got, "[compact] 警告: 圧縮が") {
 		t.Fatalf("上限超過の警告期待 got %q", got)
 	}
