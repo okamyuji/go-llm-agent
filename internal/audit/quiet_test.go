@@ -73,6 +73,10 @@ func TestSessionForWarnsOnlyForInvalidID(t *testing.T) {
 	if out := logs(); out != "" {
 		t.Fatalf("missing session id must be silent:\n%s", out)
 	}
+	e.sessionFor(WithSessionID(context.Background(), "abc"))
+	if out := logs(); out != "" {
+		t.Fatalf("valid session id must be silent:\n%s", out)
+	}
 	e.sessionFor(WithSessionID(context.Background(), "../x"))
 	if got := strings.Count(logs(), "level=WARN"); got != 1 {
 		t.Fatalf("invalid session id must warn once, got %d", got)
