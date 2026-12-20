@@ -101,7 +101,7 @@ func TestEventsRejectedBySchema(t *testing.T) {
 	}
 }
 
-// TestMaxPayloadBytesMatchesIggySpec は Iggy 0.8.0 の MAX_PAYLOAD_SIZE
+// TestMaxPayloadBytesMatchesIggySpec は Iggy 0.10 の MAX_PAYLOAD_SIZE
 // (64,000,000 バイト) と一致することを固定値で検証する。
 func TestMaxPayloadBytesMatchesIggySpec(t *testing.T) {
 	if MaxPayloadBytes != 64000000 {

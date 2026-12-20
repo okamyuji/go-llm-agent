@@ -26,6 +26,12 @@ func TestNormalizeSessionID(t *testing.T) {
 		{"../x", "run-r1", true},
 		{"a:b", "run-r1", true},
 		{string(make([]byte, 129)), "run-r1", true},
+		// Iggy は u32 として読める名前を topic の数値 ID とみなすため、別の topic に入る
+		{"7", "run-r1", true},
+		{"007", "run-r1", true},
+		{"4294967295", "run-r1", true},
+		{"4294967296", "4294967296", false},
+		{"7a", "7a", false},
 	}
 	for _, c := range cases {
 		got, rep := NormalizeSessionID(c.in, "r1")
