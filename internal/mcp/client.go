@@ -300,13 +300,30 @@ func (c *Client) ListTools(ctx context.Context) ([]ToolInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Tools []ToolInfo `json:"tools"`
-	}
-	if err := json.Unmarshal(res, &body); err != nil {
+	tools, err := decodeToolList(res)
+	if err != nil {
 		return nil, fmt.Errorf("mcp tools/list: %w", err)
 	}
-	return body.Tools, nil
+	return tools, nil
+}
+
+// decodeToolList MCP の ListToolsResult を読む。仕様で必須の tools と各ツールの name が無い応答はエラーにする
+func decodeToolList(raw []byte) ([]ToolInfo, error) {
+	var body struct {
+		Tools *[]ToolInfo `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, err
+	}
+	if body.Tools == nil {
+		return nil, errors.New("result has no tools")
+	}
+	for _, t := range *body.Tools {
+		if t.Name == "" {
+			return nil, errors.New("tool has no name")
+		}
+	}
+	return *body.Tools, nil
 }
 
 // Call tools/call を呼ぶ

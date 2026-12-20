@@ -142,3 +142,19 @@ func TestDecodeCallResult(t *testing.T) {
 		}
 	}
 }
+
+// TestDecodeToolList MCP 仕様で必須の tools と各ツールの name が無い応答を拒否することを検証する
+func TestDecodeToolList(t *testing.T) {
+	got, err := decodeToolList([]byte(`{"tools":[{"name":"echo"}]}`))
+	if err != nil || len(got) != 1 || got[0].Name != "echo" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if got, err := decodeToolList([]byte(`{"tools":[]}`)); err != nil || len(got) != 0 {
+		t.Fatalf("empty tools must be accepted: %+v, %v", got, err)
+	}
+	for _, raw := range []string{`{}`, `{"tools":null}`, `{"tools":[{}]}`, `{"tools":"x"}`} {
+		if _, err := decodeToolList([]byte(raw)); err == nil {
+			t.Fatalf("must be an error: %s", raw)
+		}
+	}
+}
