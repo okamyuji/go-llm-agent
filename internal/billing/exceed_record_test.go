@@ -32,3 +32,18 @@ func TestAccumulator_RecordsUsageThatExceedsBudget(t *testing.T) {
 		}
 	}
 }
+
+// TestBudgetCheckAllowsExactLimit 上限と等しい累計は超過ではないことを検証する
+func TestBudgetCheckAllowsExactLimit(t *testing.T) {
+	t.Parallel()
+	b := Budget{SessionMaxTokens: 100, DailyMaxCostJPY: 1.0}
+	if err := b.check(100, 1.0); err != nil {
+		t.Fatalf("exact limits must pass: %v", err)
+	}
+	if err := b.check(100, 1.01); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("cost over the limit must fail: %v", err)
+	}
+	if err := b.check(101, 0); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("tokens over the limit must fail: %v", err)
+	}
+}
