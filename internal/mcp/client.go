@@ -330,7 +330,7 @@ func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (C
 // text は改行でつなぎ、text 以外は種類（image は MIME タイプも）を 1 行で残す
 func decodeCallResult(raw []byte) (CallResult, error) {
 	var r struct {
-		Content []struct {
+		Content *[]struct {
 			Type     string `json:"type"`
 			Text     string `json:"text"`
 			MimeType string `json:"mimeType"`
@@ -340,8 +340,11 @@ func decodeCallResult(raw []byte) (CallResult, error) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return CallResult{}, err
 	}
-	parts := make([]string, 0, len(r.Content))
-	for _, b := range r.Content {
+	if r.Content == nil {
+		return CallResult{}, errors.New("result has no content")
+	}
+	parts := make([]string, 0, len(*r.Content))
+	for _, b := range *r.Content {
 		switch {
 		case b.Type == "":
 			return CallResult{}, errors.New("content block has no type")

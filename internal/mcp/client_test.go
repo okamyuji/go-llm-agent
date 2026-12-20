@@ -134,9 +134,11 @@ func TestDecodeCallResult(t *testing.T) {
 	for _, raw := range []string{
 		`{"content":[{"text":"dropped"}]}`,
 		`{"content":[{"mimeType":"image/png"}]}`,
+		`{}`,
+		`{"content":null}`,
 	} {
 		if _, err := decodeCallResult([]byte(raw)); err == nil {
-			t.Fatalf("block without type must be an error: %s", raw)
+			t.Fatalf("missing content or block type must be an error: %s", raw)
 		}
 	}
 }
