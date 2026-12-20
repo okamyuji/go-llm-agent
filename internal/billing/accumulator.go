@@ -57,7 +57,7 @@ type Store interface {
 type Accumulator interface {
 	Add(ctx context.Context, sessionID, providerName, model string, in, out int) (Snapshot, error)
 	SessionTotal(sessionID string) Snapshot
-	DailyTotal(date string) Snapshot
+	DailyTotal(date string) (Snapshot, error)
 }
 
 // ErrBudgetExceeded 予算超過を示すセンチネルエラー
@@ -69,8 +69,7 @@ var ErrInvalidTokenCount = errors.New("billing: token count must be non-negative
 
 // accumulator Accumulator の実装
 // 集計はメモリ上に保持し、永続化は Store に委譲する
-// 読み取り経路 (SessionTotal / DailyTotal) は RWMutex の RLock を使い、
-// 書き込み経路 (Add) のみ Lock を取得することで読み取りの並行性能を確保する
+// SessionTotal は RWMutex の RLock を使う。Add と、日付を読み直す DailyTotal は Lock を取る
 type accumulator struct {
 	cfg   Config
 	store Store
@@ -79,6 +78,8 @@ type accumulator struct {
 	sessions  map[string]Snapshot
 	dailyCost map[string]float64
 	daily     map[string]Snapshot
+	// restored Store から日ごとの累計を読み直し済みの日付
+	restored map[string]bool
 }
 
 // NewAccumulator Accumulator を構築する
@@ -101,6 +102,7 @@ func NewAccumulator(cfg Config, store Store) Accumulator {
 		sessions:  map[string]Snapshot{},
 		dailyCost: map[string]float64{},
 		daily:     map[string]Snapshot{},
+		restored:  map[string]bool{},
 	}
 }
 
@@ -126,6 +128,9 @@ func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model st
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.restore(ctx, date); err != nil {
+		return Snapshot{}, fmt.Errorf("billing restore: %w", err)
+	}
 
 	// 失敗時に完全に巻き戻すための直前状態のスナップショットを保持する
 	// At / SessionID / Provider / Model などフィールド単位の partial 戻しでは
@@ -198,6 +203,38 @@ func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model st
 	return snap, nil
 }
 
+// restore 日付を初めて扱うときに、Store の記録からその日の累計を読み直す。
+// agent run は呼び出しごとに新しいプロセスなので、読み直さないと日ごとの予算が実行のたびに 0 へ戻る。
+// セッションの累計は読み直さない。agent run はどの実行も "default" セッションで記録するため、
+// 読み直すと session_max_tokens が全実行の合計と比べられる。a.mu を持って呼ぶ
+// shortcut: FileStore の Query はファイル全体を読む。記録が大きくなり日付の変わり目で遅くなったら、日付ごとの集計を持つ
+func (a *accumulator) restore(ctx context.Context, date string) error {
+	if a.restored[date] {
+		return nil
+	}
+	snaps, err := a.store.QueryDate(ctx, date)
+	if err != nil {
+		return err
+	}
+	total := sumSnapshots(snaps)
+	a.daily[date] = total
+	a.dailyCost[date] = total.CostJPY
+	a.restored[date] = true
+	return nil
+}
+
+// sumSnapshots 記録のトークンと費用を足し上げる。日ごとの累計は Add と同じく識別の項目を持たず、At だけ最後の記録に合わせる
+func sumSnapshots(snaps []Snapshot) Snapshot {
+	var t Snapshot
+	for _, s := range snaps {
+		t.InputTokens += s.InputTokens
+		t.OutputTokens += s.OutputTokens
+		t.CostJPY += s.CostJPY
+		t.At = s.At
+	}
+	return t
+}
+
 // check 記録後の累計が上限を超えるなら ErrBudgetExceeded を包んだエラーを返す。0 の上限は無制限
 func (b Budget) check(tokens int, dailyCost float64) error {
 	if b.SessionMaxTokens > 0 && tokens > b.SessionMaxTokens {
@@ -218,11 +255,14 @@ func (a *accumulator) SessionTotal(sessionID string) Snapshot {
 }
 
 // DailyTotal 日付単位の累計を返す。未存在の日付はゼロ値
-// 読み取り経路なので RLock を使う
-func (a *accumulator) DailyTotal(date string) Snapshot {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.daily[date]
+// 初めて見る日付は Store から読み直すので Lock を取る。読めないときは 0 を成功として返さず、エラーを返す
+func (a *accumulator) DailyTotal(date string) (Snapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.restore(context.Background(), date); err != nil {
+		return Snapshot{}, fmt.Errorf("billing restore: %w", err)
+	}
+	return a.daily[date], nil
 }
 
 // computeCostJPY 単価とトークン数から円コストを算出する

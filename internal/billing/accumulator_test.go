@@ -91,7 +91,7 @@ func TestAccumulator_DailyTotalAggregatesAcrossSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	total := acc.DailyTotal("2026-05-23")
+	total, _ := acc.DailyTotal("2026-05-23")
 	if total.InputTokens != 3_000_000 {
 		t.Errorf("input total %d want 3_000_000", total.InputTokens)
 	}
@@ -173,8 +173,8 @@ func TestAccumulator_StoreFailureRollsBackInMemory(t *testing.T) {
 	if got != (Snapshot{}) {
 		t.Fatalf("初回 Add 失敗後の SessionTotal はゼロ値のはず, got %+v", got)
 	}
-	daily := acc.DailyTotal("2026-05-23")
-	if daily != (Snapshot{}) {
+	daily, err := acc.DailyTotal("2026-05-23")
+	if err != nil || daily != (Snapshot{}) {
 		t.Fatalf("初回 Add 失敗後の DailyTotal はゼロ値のはず, got %+v", daily)
 	}
 }
@@ -230,5 +230,5 @@ func (failingStore) QuerySession(context.Context, string) ([]Snapshot, error) {
 	return nil, errors.New("store boom")
 }
 func (failingStore) QueryDate(context.Context, string) ([]Snapshot, error) {
-	return nil, errors.New("store boom")
+	return nil, nil
 }

@@ -80,7 +80,7 @@ var ErrBudgetExceeded = errors.New("budget exceeded")
 ### 5.4 データフロー
 
 1. provider.Stream の最終 StreamEvent が `Usage` を持ちます。loop.go はそれを取り出し `Accumulator.Add` に渡します。
-2. Accumulator は単価表を引いて Snapshot を作り、Store に append します。
+2. Accumulator は単価表を引いて Snapshot を作り、Store に append します。日付を初めて扱うときは、Store の記録からその日の累計を読み直します。セッションの累計は読み直しません。`agent run` はどの実行も `default` セッションで記録するので、読み直すと全実行の合計がセッション上限と比べられるためです。
 3. 戻ってきた累計が予算上限を超えるなら `ErrBudgetExceeded` を返し、loop はエラーイベントを emit して終了します。
 4. transport/httpapi に `/v1/usage?session=<id>` および `/v1/usage?date=YYYY-MM-DD` を新設します。
 5. session store と billing store は同じ basedir に分離して JSONL で永続化します。
