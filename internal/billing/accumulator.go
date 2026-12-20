@@ -79,6 +79,8 @@ type accumulator struct {
 	sessions  map[string]Snapshot
 	dailyCost map[string]float64
 	daily     map[string]Snapshot
+	// restored Store から累計を読み直し済みのキー。"s:" + セッション ID と "d:" + 日付
+	restored map[string]bool
 }
 
 // NewAccumulator Accumulator を構築する
@@ -101,6 +103,7 @@ func NewAccumulator(cfg Config, store Store) Accumulator {
 		sessions:  map[string]Snapshot{},
 		dailyCost: map[string]float64{},
 		daily:     map[string]Snapshot{},
+		restored:  map[string]bool{},
 	}
 }
 
@@ -126,6 +129,9 @@ func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model st
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.restore(ctx, sessionID, date); err != nil {
+		return Snapshot{}, fmt.Errorf("billing restore: %w", err)
+	}
 
 	// 失敗時に完全に巻き戻すための直前状態のスナップショットを保持する
 	// At / SessionID / Provider / Model などフィールド単位の partial 戻しでは
@@ -196,6 +202,42 @@ func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model st
 		return Snapshot{}, exceeded
 	}
 	return snap, nil
+}
+
+// restore セッションと日付を初めて扱うときに、Store の記録から累計を読み直す。
+// agent run は呼び出しごとに新しいプロセスなので、読み直さないと予算が実行のたびに 0 へ戻る。a.mu を持って呼ぶ
+// shortcut: FileStore の Query はファイル全体を読む。記録が大きくなり serve の新しいセッションが遅くなったら、日付ごとの集計を持つ
+func (a *accumulator) restore(ctx context.Context, sessionID, date string) error {
+	if !a.restored["s:"+sessionID] {
+		snaps, err := a.store.QuerySession(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		a.sessions[sessionID] = sumSnapshots(snaps)
+		a.restored["s:"+sessionID] = true
+	}
+	if !a.restored["d:"+date] {
+		snaps, err := a.store.QueryDate(ctx, date)
+		if err != nil {
+			return err
+		}
+		total := sumSnapshots(snaps)
+		a.daily[date] = total
+		a.dailyCost[date] = total.CostJPY
+		a.restored["d:"+date] = true
+	}
+	return nil
+}
+
+// sumSnapshots 記録を足し上げる。識別の項目は最後の記録のものを残す
+func sumSnapshots(snaps []Snapshot) Snapshot {
+	var t Snapshot
+	for _, s := range snaps {
+		in, out, cost := t.InputTokens+s.InputTokens, t.OutputTokens+s.OutputTokens, t.CostJPY+s.CostJPY
+		t = s
+		t.InputTokens, t.OutputTokens, t.CostJPY = in, out, cost
+	}
+	return t
 }
 
 // check 記録後の累計が上限を超えるなら ErrBudgetExceeded を包んだエラーを返す。0 の上限は無制限
