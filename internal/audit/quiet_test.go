@@ -56,6 +56,15 @@ func TestScanDeadRunsWarnsOnceForAllFailures(t *testing.T) {
 	}
 }
 
+func TestScanDeadRunsSilentWithoutDeadRuns(t *testing.T) {
+	logs := captureLog(t)
+	s := &sender{dir: t.TempDir(), runID: "live", client: newIggyClient("http://127.0.0.1:1", "pat", "agent-audit", "0")}
+	s.scanDeadRuns(context.Background())
+	if out := logs(); out != "" {
+		t.Fatalf("no dead runs must be silent:\n%s", out)
+	}
+}
+
 // セッション ID を渡さない agent run は普通の使い方なので、毎回の警告は出さない。渡した ID が規則に合わない時だけ出す
 func TestSessionForWarnsOnlyForInvalidID(t *testing.T) {
 	logs := captureLog(t)
