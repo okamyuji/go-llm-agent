@@ -80,16 +80,17 @@ func New(o Options) *Client {
 func (c *Client) Name() string { return "llamacpp" }
 
 type chatPayload struct {
-	Model              string            `json:"model"`
-	Messages           []chatPayloadMsg  `json:"messages"`
-	Stream             bool              `json:"stream"`
-	Tools              []chatPayloadTool `json:"tools,omitempty"`
-	ToolChoice         any               `json:"tool_choice,omitempty"`
-	CachePrompt        bool              `json:"cache_prompt"`
-	Temperature        *float64          `json:"temperature,omitempty"`
-	MaxTokens          *int              `json:"max_tokens,omitempty"`
-	RepeatPenalty      *float64          `json:"repeat_penalty,omitempty"`
-	ChatTemplateKwargs map[string]any    `json:"chat_template_kwargs,omitempty"`
+	Model              string             `json:"model"`
+	Messages           []chatPayloadMsg   `json:"messages"`
+	Stream             bool               `json:"stream"`
+	StreamOptions      *llm.StreamOptions `json:"stream_options,omitempty"`
+	Tools              []chatPayloadTool  `json:"tools,omitempty"`
+	ToolChoice         any                `json:"tool_choice,omitempty"`
+	CachePrompt        bool               `json:"cache_prompt"`
+	Temperature        *float64           `json:"temperature,omitempty"`
+	MaxTokens          *int               `json:"max_tokens,omitempty"`
+	RepeatPenalty      *float64           `json:"repeat_penalty,omitempty"`
+	ChatTemplateKwargs map[string]any     `json:"chat_template_kwargs,omitempty"`
 }
 
 // chatPayloadMsg の content は空文字でも必ず送る (omitempty 禁止)。
@@ -255,6 +256,7 @@ func (c *Client) toPayload(req llm.ChatRequest, stream bool) chatPayload {
 	p := chatPayload{
 		Model:         req.Model,
 		Stream:        stream,
+		StreamOptions: llm.UsageStreamOptions(stream),
 		CachePrompt:   true,
 		Temperature:   temperature,
 		MaxTokens:     maxTokens,

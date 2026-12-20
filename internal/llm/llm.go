@@ -51,3 +51,17 @@ type Provider interface {
 	Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error)
 	Stream(ctx context.Context, req ChatRequest) (ChatStream, error)
 }
+
+// StreamOptions OpenAI 互換 API の stream_options。OpenAI と llama-server (b13489 以降) は
+// include_usage が無いとストリームで usage を返さない。stream が false のときに送ると OpenAI は 400 を返す
+type StreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
+// UsageStreamOptions ストリームのときだけ usage を求める stream_options を返す
+func UsageStreamOptions(stream bool) *StreamOptions {
+	if !stream {
+		return nil
+	}
+	return &StreamOptions{IncludeUsage: true}
+}

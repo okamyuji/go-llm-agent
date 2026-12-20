@@ -113,7 +113,7 @@ func (nopStore) QuerySession(context.Context, string) ([]Snapshot, error) { retu
 func (nopStore) QueryDate(context.Context, string) ([]Snapshot, error)    { return nil, nil }
 
 // Add 1 回の LLM 呼び出しのトークンを集計し、Store に永続化する
-// 予算超過時は Snapshot を返さず ErrBudgetExceeded を返す。
+// 予算超過時も使われたトークンは記録してから、Snapshot を返さず ErrBudgetExceeded を返す。
 // 予算判定・状態更新・store.Append を a.mu 内で一貫処理して同時呼び出しのレースを防ぐ。
 // store.Append 失敗時は同じロック保持中に in-memory aggregate を巻き戻して divergence を防ぐ
 func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model string, in, out int) (Snapshot, error) {
@@ -143,12 +143,7 @@ func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model st
 	}
 	projectedTokens := int(projected64)
 	projectedDailyCost := prevDailyCost + cost
-	if a.cfg.Budget.SessionMaxTokens > 0 && projectedTokens > a.cfg.Budget.SessionMaxTokens {
-		return Snapshot{}, fmt.Errorf("%w: session tokens %d > %d", ErrBudgetExceeded, projectedTokens, a.cfg.Budget.SessionMaxTokens)
-	}
-	if a.cfg.Budget.DailyMaxCostJPY > 0 && projectedDailyCost > a.cfg.Budget.DailyMaxCostJPY {
-		return Snapshot{}, fmt.Errorf("%w: daily cost %.2f > %.2f", ErrBudgetExceeded, projectedDailyCost, a.cfg.Budget.DailyMaxCostJPY)
-	}
+	exceeded := a.cfg.Budget.check(projectedTokens, projectedDailyCost)
 
 	snap := Snapshot{
 		SessionID:    sessionID,
@@ -197,7 +192,21 @@ func (a *accumulator) Add(ctx context.Context, sessionID, providerName, model st
 		}
 		return Snapshot{}, fmt.Errorf("billing append: %w", err)
 	}
+	if exceeded != nil {
+		return Snapshot{}, exceeded
+	}
 	return snap, nil
+}
+
+// check 記録後の累計が上限を超えるなら ErrBudgetExceeded を包んだエラーを返す。0 の上限は無制限
+func (b Budget) check(tokens int, dailyCost float64) error {
+	if b.SessionMaxTokens > 0 && tokens > b.SessionMaxTokens {
+		return fmt.Errorf("%w: session tokens %d > %d", ErrBudgetExceeded, tokens, b.SessionMaxTokens)
+	}
+	if b.DailyMaxCostJPY > 0 && dailyCost > b.DailyMaxCostJPY {
+		return fmt.Errorf("%w: daily cost %.2f > %.2f", ErrBudgetExceeded, dailyCost, b.DailyMaxCostJPY)
+	}
+	return nil
 }
 
 // SessionTotal セッション単位の累計を返す。未存在のセッションはゼロ値
