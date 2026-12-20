@@ -3,35 +3,33 @@ package billing
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
-// TestAccumulator_RestoresTotalsFromStore 作り直した Accumulator が、同じ Store の記録から累計を引き継ぐことを検証する。
-// agent run は呼び出しごとに新しいプロセスなので、引き継がないと予算が実行のたびに 0 へ戻る
-func TestAccumulator_RestoresTotalsFromStore(t *testing.T) {
+// TestAccumulator_RestoresDailyTotalFromStore 作り直した Accumulator が、同じ Store の記録から日ごとの累計を引き継ぐことを検証する。
+// agent run は呼び出しごとに新しいプロセスなので、引き継がないと日ごとの予算が実行のたびに 0 へ戻る。
+// セッションの累計は引き継がない。agent run はどの実行も "default" セッションで記録するので、
+// 引き継ぐと session_max_tokens が全実行の合計と比べられてしまう
+func TestAccumulator_RestoresDailyTotalFromStore(t *testing.T) {
 	t.Parallel()
 	pricing := map[string]Pricing{"openai": {InputPerMillionJPY: 1000, OutputPerMillionJPY: 1000}}
 	cfg := Config{Pricing: pricing, Budget: Budget{SessionMaxTokens: 1500, DailyMaxCostJPY: 1.0}, Now: fixedNow("2026-05-23")}
 	store := newMemoryStore()
 	ctx := context.Background()
-	if _, err := NewAccumulator(cfg, store).Add(ctx, "s", "openai", "gpt", 900, 0); err != nil {
+	if _, err := NewAccumulator(cfg, store).Add(ctx, "default", "openai", "gpt", 900, 0); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
 
 	acc := NewAccumulator(cfg, store)
-	if _, err := acc.Add(ctx, "s", "openai", "gpt", 700, 0); !errors.Is(err, ErrBudgetExceeded) {
-		t.Fatalf("session budget must count the earlier run, got %v", err)
+	if _, err := acc.Add(ctx, "default", "openai", "gpt", 700, 0); !errors.Is(err, ErrBudgetExceeded) || !strings.Contains(err.Error(), "daily cost") {
+		t.Fatalf("daily budget must count the earlier run, got %v", err)
 	}
-	if got := acc.SessionTotal("s").InputTokens; got != 1600 {
-		t.Fatalf("session total = %d, want 1600", got)
+	if got := acc.DailyTotal("2026-05-23").InputTokens; got != 1600 {
+		t.Fatalf("daily total = %d, want 1600", got)
 	}
-
-	acc = NewAccumulator(cfg, store)
-	if _, err := acc.Add(ctx, "other", "openai", "gpt", 100, 0); !errors.Is(err, ErrBudgetExceeded) {
-		t.Fatalf("daily budget must count earlier runs across sessions, got %v", err)
-	}
-	if got := acc.DailyTotal("2026-05-23").InputTokens; got != 1700 {
-		t.Fatalf("daily total = %d, want 1700", got)
+	if got := acc.SessionTotal("default").InputTokens; got != 700 {
+		t.Fatalf("session total = %d, want 700 (this process only)", got)
 	}
 }
 
@@ -43,7 +41,7 @@ func TestAccumulator_RestoreFailurePropagates(t *testing.T) {
 	if _, err := acc.Add(context.Background(), "s", "openai", "gpt", 1, 0); err == nil {
 		t.Fatal("unreadable store must be an error")
 	}
-	if len(store.items) != 0 || acc.SessionTotal("s").InputTokens != 0 {
+	if len(store.items) != 0 || acc.DailyTotal("2026-05-23").InputTokens != 0 {
 		t.Fatalf("nothing may be recorded when the totals cannot be restored: %+v", store.items)
 	}
 }
@@ -51,9 +49,6 @@ func TestAccumulator_RestoreFailurePropagates(t *testing.T) {
 // unreadableStore 追記はできるが読み出しに失敗する Store
 type unreadableStore struct{ memoryStore }
 
-func (*unreadableStore) QuerySession(context.Context, string) ([]Snapshot, error) {
-	return nil, errors.New("read boom")
-}
 func (*unreadableStore) QueryDate(context.Context, string) ([]Snapshot, error) {
 	return nil, errors.New("read boom")
 }
