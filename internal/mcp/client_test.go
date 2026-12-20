@@ -103,3 +103,32 @@ func TestNewStdioClient_RejectsDotDotInAbsolutePath(t *testing.T) {
 		t.Fatal("absolute path containing .. must be rejected")
 	}
 }
+
+// TestDecodeCallResult は MCP 仕様の CallToolResult.content（content block の配列）を 1 本の文字列に直すことを検証する。
+// text 以外の block は落とさずに種類を残す。黙って落とすと、モデルは受け取っていない内容について答える。
+func TestDecodeCallResult(t *testing.T) {
+	cases := []struct {
+		name, raw, want string
+		isError         bool
+	}{
+		{"single text", `{"content":[{"type":"text","text":"hi"}]}`, "hi", false},
+		{"texts joined by newline", `{"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"isError":true}`, "a\nb", true},
+		{"image keeps its mime type", `{"content":[{"type":"text","text":"see"},{"type":"image","data":"AAAA","mimeType":"image/png"}]}`, "see\n[image: image/png]", false},
+		{"other block keeps its type", `{"content":[{"type":"resource_link","uri":"file:///x"}]}`, "[resource_link]", false},
+		{"empty content", `{"content":[]}`, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decodeCallResult([]byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Content != tc.want || got.IsError != tc.isError {
+				t.Fatalf("got %+v, want content %q isError %v", got, tc.want, tc.isError)
+			}
+		})
+	}
+	if _, err := decodeCallResult([]byte(`{"content":"not an array"}`)); err == nil {
+		t.Fatal("content that is not a block array must be an error")
+	}
+}

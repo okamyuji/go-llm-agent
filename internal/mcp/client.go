@@ -55,8 +55,8 @@ type ToolInfo struct {
 
 // CallResult tools/call の戻り値
 type CallResult struct {
-	Content string `json:"content"`
-	IsError bool   `json:"isError"`
+	Content string
+	IsError bool
 }
 
 // Client MCP の最小 JSON-RPC クライアント
@@ -319,9 +319,37 @@ func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (C
 	if err != nil {
 		return CallResult{}, err
 	}
-	var r CallResult
-	if err := json.Unmarshal(res, &r); err != nil {
+	r, err := decodeCallResult(res)
+	if err != nil {
 		return CallResult{}, fmt.Errorf("mcp tools/call: %w", err)
 	}
 	return r, nil
+}
+
+// decodeCallResult MCP の CallToolResult を CallResult に直す。content は content block の配列で、
+// text は改行でつなぎ、text 以外は種類（image は MIME タイプも）を 1 行で残す
+func decodeCallResult(raw []byte) (CallResult, error) {
+	var r struct {
+		Content []struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			MimeType string `json:"mimeType"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return CallResult{}, err
+	}
+	parts := make([]string, 0, len(r.Content))
+	for _, b := range r.Content {
+		switch {
+		case b.Type == "text":
+			parts = append(parts, b.Text)
+		case b.MimeType != "":
+			parts = append(parts, fmt.Sprintf("[%s: %s]", b.Type, b.MimeType))
+		default:
+			parts = append(parts, "["+b.Type+"]")
+		}
+	}
+	return CallResult{Content: strings.Join(parts, "\n"), IsError: r.IsError}, nil
 }
