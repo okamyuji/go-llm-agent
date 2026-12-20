@@ -118,9 +118,10 @@ func (e *Emitter) wal(sessionID string) (*walFile, error) {
 func (e *Emitter) sessionFor(ctx context.Context) (body, key string) {
 	given := SessionIDFrom(ctx)
 	key, replaced := NormalizeSessionID(given, e.runID)
-	if replaced {
+	// ID を渡さない agent run は普通の使い方なので黙る。渡した ID が規則に合わない時だけ知らせる
+	if replaced && given != "" {
 		if _, loaded := e.warned.LoadOrStore(key, true); !loaded {
-			slog.Warn("audit: session id missing or invalid, using fallback", "session_id", key)
+			slog.Warn("audit: session id invalid, using fallback", "session_id", key)
 		}
 	}
 	// 数字だけの ID は topic 名にできないだけで、本文に残しても安全な文字しか含まない

@@ -14,6 +14,7 @@ package audit
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -297,6 +298,13 @@ func (s *sender) sessionDirs() []string {
 func (s *sender) scanDeadRuns(ctx context.Context) {
 	locks, _ := filepath.Glob(filepath.Join(s.dir, "*.lock"))
 	sessions := s.sessionDirs()
+	failed := 0
+	var firstErr error
+	defer func() {
+		if failed > 0 {
+			slog.Warn("audit: dead runs not sent, will retry on next start", "failed", failed, "err", firstErr)
+		}
+	}()
 	for _, lp := range locks {
 		runID := strings.TrimSuffix(filepath.Base(lp), ".lock")
 		if runID == s.runID {
@@ -307,7 +315,8 @@ func (s *sender) scanDeadRuns(ctx context.Context) {
 			continue
 		}
 		if err := s.drainRun(ctx, sessions, runID); err != nil {
-			slog.Warn("audit: drain dead run failed", "run_id", runID, "err", err)
+			failed++
+			firstErr = cmp.Or(firstErr, err)
 			_ = f.Close()
 			continue
 		}
@@ -330,12 +339,12 @@ func (s *sender) run(ctx context.Context) {
 	//nolint:contextcheck // 上記理由により意図的に独立させる
 	s.scanDeadRuns(context.Background())
 	backoff := time.Second
+	var notice sendNotice
 	for {
 		//nolint:contextcheck // 上記理由により意図的に独立させる
 		err := s.drainRun(context.Background(), s.sessionDirs(), s.runID)
-		if err != nil {
-			slog.Warn("audit: send failed, will retry", "err", err, "backoff", backoff)
-		} else {
+		notice.observe(err)
+		if err == nil {
 			backoff = time.Second
 		}
 		wait := time.Second
@@ -360,5 +369,19 @@ func (s *sender) run(ctx context.Context) {
 		case <-wake:
 		case <-time.After(wait):
 		}
+	}
+}
+
+// sendNotice 送信の失敗を、止まった時と戻った時に 1 回ずつだけ出す。毎回出すと REPL の画面が警告で埋まる
+type sendNotice struct{ failing bool }
+
+func (n *sendNotice) observe(err error) {
+	switch {
+	case err != nil && !n.failing:
+		n.failing = true
+		slog.Warn("audit: send failed, retrying quietly until it recovers", "err", err)
+	case err == nil && n.failing:
+		n.failing = false
+		slog.Info("audit: send recovered")
 	}
 }
