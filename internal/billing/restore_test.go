@@ -67,3 +67,17 @@ func TestSumSnapshots(t *testing.T) {
 		t.Fatalf("no snapshots must sum to zero: %+v", empty)
 	}
 }
+
+// TestDailyTotalRestoresBeforeFirstAdd 作り直した直後の DailyTotal が、Add を待たずに記録の累計を返すことを検証する。
+// serve を再起動した直後の /v1/usage?date= が 0 を返さないようにする
+func TestDailyTotalRestoresBeforeFirstAdd(t *testing.T) {
+	t.Parallel()
+	cfg := Config{Now: fixedNow("2026-05-23")}
+	store := newMemoryStore()
+	if _, err := NewAccumulator(cfg, store).Add(context.Background(), "s", "openai", "gpt", 42, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := NewAccumulator(cfg, store).DailyTotal("2026-05-23").InputTokens; got != 42 {
+		t.Fatalf("daily total right after restart = %d, want 42", got)
+	}
+}

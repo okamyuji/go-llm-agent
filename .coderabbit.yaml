@@ -6,3 +6,11 @@ reviews:
         - Iggy reads a path segment that parses as u32 as a numeric ID. New session IDs of that shape fall back to run-<runID> before they reach a WAL directory or topic name. WAL directories with numeric names that an older build left behind are read back without that check. Accepted: no such directory exists in practice, no new one can be created, and the event body keeps the real session_id, so nothing is lost.
         - The audit stream name from config is not checked for a numeric-only value. Accepted: the default is agent-audit and only the local user writes the config.
         - Send failures are logged once when sending stops and once when it recovers, not on every retry. This keeps the chat REPL readable while Iggy is down.
+    - path: "internal/billing/**"
+      instructions: |
+        Settled decisions. Do not raise these again.
+        - Only the daily total is read back from the store. Session totals count within one process, because agent run records every run under the default session.
+        - A run that hits an unreadable or corrupt billing.jsonl fails instead of recounting from zero. Accepted: a corrupt line needs a partial write or a kill during a write, and failing keeps the budget from being bypassed silently.
+        - A long-running serve reads each date back once, so usage that a separate agent run adds on the same day is not seen until the next date. Accepted: this needs serve and agent run used in parallel on one local machine.
+        - FileStore scans the whole file on each read-back; the shortcut comment in accumulator.go names the limit.
+        - A provider missing from pricing costs 0, as docs/design/02-token-cost-tracking.md states.

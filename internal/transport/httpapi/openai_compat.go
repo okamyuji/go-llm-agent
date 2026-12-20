@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/okamyuji/go-llm-agent/internal/agent"
+	"github.com/okamyuji/go-llm-agent/internal/billing"
 	"github.com/okamyuji/go-llm-agent/internal/llm"
 )
 
@@ -131,7 +134,7 @@ func (s *Server) syncChat(ctx context.Context, w http.ResponseWriter, in agent.I
 			content.WriteString(ev.Delta)
 		}
 		if ev.Kind == agent.EventError {
-			http.Error(w, ev.Err.Error(), http.StatusBadGateway)
+			writeRunError(w, ev.Err)
 			return
 		}
 	}
@@ -196,4 +199,14 @@ func (s *Server) streamChat(ctx context.Context, w http.ResponseWriter, in agent
 	if flusher != nil {
 		flusher.Flush()
 	}
+}
+
+// writeRunError エラー文字列にはファイルパスなど内部の情報が入るので、本文には決まった文言だけを返し、詳細はログに出す
+func writeRunError(w http.ResponseWriter, err error) {
+	if errors.Is(err, billing.ErrBudgetExceeded) {
+		http.Error(w, "budget exceeded", http.StatusTooManyRequests)
+		return
+	}
+	slog.Error("agent run failed", "err", err)
+	http.Error(w, "agent run failed", http.StatusBadGateway)
 }

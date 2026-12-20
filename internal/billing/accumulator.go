@@ -69,8 +69,7 @@ var ErrInvalidTokenCount = errors.New("billing: token count must be non-negative
 
 // accumulator Accumulator の実装
 // 集計はメモリ上に保持し、永続化は Store に委譲する
-// 読み取り経路 (SessionTotal / DailyTotal) は RWMutex の RLock を使い、
-// 書き込み経路 (Add) のみ Lock を取得することで読み取りの並行性能を確保する
+// SessionTotal は RWMutex の RLock を使う。Add と、日付を読み直す DailyTotal は Lock を取る
 type accumulator struct {
 	cfg   Config
 	store Store
@@ -255,10 +254,13 @@ func (a *accumulator) SessionTotal(sessionID string) Snapshot {
 }
 
 // DailyTotal 日付単位の累計を返す。未存在の日付はゼロ値
-// 読み取り経路なので RLock を使う
+// 初めて見る日付は Store から読み直すので Lock を取る。serve を再起動した直後の /v1/usage が 0 を返さないようにする
 func (a *accumulator) DailyTotal(date string) Snapshot {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.restore(context.Background(), date); err != nil {
+		slog.Warn("billing: daily total not restored from the store", "date", date, "err", err)
+	}
 	return a.daily[date]
 }
 
