@@ -57,7 +57,7 @@ type Store interface {
 type Accumulator interface {
 	Add(ctx context.Context, sessionID, providerName, model string, in, out int) (Snapshot, error)
 	SessionTotal(sessionID string) Snapshot
-	DailyTotal(date string) Snapshot
+	DailyTotal(date string) (Snapshot, error)
 }
 
 // ErrBudgetExceeded 予算超過を示すセンチネルエラー
@@ -223,13 +223,14 @@ func (a *accumulator) restore(ctx context.Context, date string) error {
 	return nil
 }
 
-// sumSnapshots 記録を足し上げる。識別の項目は最後の記録のものを残す
+// sumSnapshots 記録のトークンと費用を足し上げる。日ごとの累計は Add と同じく識別の項目を持たず、At だけ最後の記録に合わせる
 func sumSnapshots(snaps []Snapshot) Snapshot {
 	var t Snapshot
 	for _, s := range snaps {
-		in, out, cost := t.InputTokens+s.InputTokens, t.OutputTokens+s.OutputTokens, t.CostJPY+s.CostJPY
-		t = s
-		t.InputTokens, t.OutputTokens, t.CostJPY = in, out, cost
+		t.InputTokens += s.InputTokens
+		t.OutputTokens += s.OutputTokens
+		t.CostJPY += s.CostJPY
+		t.At = s.At
 	}
 	return t
 }
@@ -254,14 +255,14 @@ func (a *accumulator) SessionTotal(sessionID string) Snapshot {
 }
 
 // DailyTotal 日付単位の累計を返す。未存在の日付はゼロ値
-// 初めて見る日付は Store から読み直すので Lock を取る。serve を再起動した直後の /v1/usage が 0 を返さないようにする
-func (a *accumulator) DailyTotal(date string) Snapshot {
+// 初めて見る日付は Store から読み直すので Lock を取る。読めないときは 0 を成功として返さず、エラーを返す
+func (a *accumulator) DailyTotal(date string) (Snapshot, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := a.restore(context.Background(), date); err != nil {
-		slog.Warn("billing: daily total not restored from the store", "date", date, "err", err)
+		return Snapshot{}, fmt.Errorf("billing restore: %w", err)
 	}
-	return a.daily[date]
+	return a.daily[date], nil
 }
 
 // computeCostJPY 単価とトークン数から円コストを算出する

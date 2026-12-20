@@ -24,8 +24,8 @@ func TestAccumulator_RecordsUsageThatExceedsBudget(t *testing.T) {
 		if got := acc.SessionTotal("s").InputTokens; got != 1600 {
 			t.Fatalf("%+v: session total = %d, want 1600", b, got)
 		}
-		if got := acc.DailyTotal("2026-05-23").InputTokens; got != 1600 {
-			t.Fatalf("%+v: daily total = %d, want 1600", b, got)
+		if got, _ := acc.DailyTotal("2026-05-23"); got.InputTokens != 1600 {
+			t.Fatalf("%+v: daily total = %d, want 1600", b, got.InputTokens)
 		}
 		if snaps, _ := store.QuerySession(ctx, "s"); len(snaps) != 2 {
 			t.Fatalf("%+v: stored %d snapshots, want 2", b, len(snaps))

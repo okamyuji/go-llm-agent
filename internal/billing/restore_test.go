@@ -3,7 +3,6 @@ package billing
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 )
@@ -26,8 +25,8 @@ func TestAccumulator_RestoresDailyTotalFromStore(t *testing.T) {
 	if _, err := acc.Add(ctx, "default", "openai", "gpt", 700, 0); !errors.Is(err, ErrBudgetExceeded) || !strings.Contains(err.Error(), "daily cost") {
 		t.Fatalf("daily budget must count the earlier run, got %v", err)
 	}
-	if got := acc.DailyTotal("2026-05-23").InputTokens; got != 1600 {
-		t.Fatalf("daily total = %d, want 1600", got)
+	if got, _ := acc.DailyTotal("2026-05-23"); got.InputTokens != 1600 {
+		t.Fatalf("daily total = %d, want 1600", got.InputTokens)
 	}
 	if got := acc.SessionTotal("default").InputTokens; got != 700 {
 		t.Fatalf("session total = %d, want 700 (this process only)", got)
@@ -42,7 +41,7 @@ func TestAccumulator_RestoreFailurePropagates(t *testing.T) {
 	if _, err := acc.Add(context.Background(), "s", "openai", "gpt", 1, 0); err == nil {
 		t.Fatal("unreadable store must be an error")
 	}
-	if len(store.items) != 0 || acc.DailyTotal("2026-05-23").InputTokens != 0 {
+	if got, _ := acc.DailyTotal("2026-05-23"); len(store.items) != 0 || got.InputTokens != 0 {
 		t.Fatalf("nothing may be recorded when the totals cannot be restored: %+v", store.items)
 	}
 }
@@ -54,15 +53,17 @@ func (*unreadableStore) QueryDate(context.Context, string) ([]Snapshot, error) {
 	return nil, errors.New("read boom")
 }
 
-// TestSumSnapshots 入力、出力、費用をそれぞれ足し、識別の項目は最後の記録のものを残すことを検証する
+// TestSumSnapshots 入力、出力、費用を足し、識別の項目は持たず、At は最後の記録に合わせることを検証する
 func TestSumSnapshots(t *testing.T) {
 	t.Parallel()
+	last := fixedNow("2026-05-23")()
 	got := sumSnapshots([]Snapshot{
-		{SessionID: "s", Model: "a", InputTokens: 1, OutputTokens: 2, CostJPY: 0.5},
-		{SessionID: "s", Model: "b", InputTokens: 10, OutputTokens: 20, CostJPY: 1.25},
+		{SessionID: "s", Provider: "p", Model: "a", InputTokens: 1, OutputTokens: 2, CostJPY: 0.5},
+		{SessionID: "s", Provider: "p", Model: "b", InputTokens: 10, OutputTokens: 20, CostJPY: 1.25, At: last},
 	})
-	if got.InputTokens != 11 || got.OutputTokens != 22 || got.CostJPY != 1.75 || got.Model != "b" {
-		t.Fatalf("got %+v", got)
+	want := Snapshot{InputTokens: 11, OutputTokens: 22, CostJPY: 1.75, At: last}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 	if empty := sumSnapshots(nil); empty != (Snapshot{}) {
 		t.Fatalf("no snapshots must sum to zero: %+v", empty)
@@ -78,28 +79,20 @@ func TestDailyTotalRestoresBeforeFirstAdd(t *testing.T) {
 	if _, err := NewAccumulator(cfg, store).Add(context.Background(), "s", "openai", "gpt", 42, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewAccumulator(cfg, store).DailyTotal("2026-05-23").InputTokens; got != 42 {
-		t.Fatalf("daily total right after restart = %d, want 42", got)
+	got, err := NewAccumulator(cfg, store).DailyTotal("2026-05-23")
+	if err != nil || got.InputTokens != 42 || got.SessionID != "" || got.Provider != "" || got.Model != "" {
+		t.Fatalf("daily total right after restart = %+v (%v), want 42 tokens and no identity fields", got, err)
 	}
 }
 
-// TestDailyTotalWarnsOnlyWhenRestoreFails 読み直しに失敗したときだけ警告を出すことを検証する。
-// slog の既定を差し替えるので t.Parallel にしない
-func TestDailyTotalWarnsOnlyWhenRestoreFails(t *testing.T) {
-	var buf strings.Builder
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	defer slog.SetDefault(prev)
-
+// TestDailyTotalReturnsRestoreError 読み直しに失敗したときだけエラーを返し、0 を成功として返さないことを検証する
+func TestDailyTotalReturnsRestoreError(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Now: fixedNow("2026-05-23")}
-	NewAccumulator(cfg, newMemoryStore()).DailyTotal("2026-05-23")
-	if buf.Len() != 0 {
-		t.Fatalf("a readable store must not warn: %s", buf.String())
+	if _, err := NewAccumulator(cfg, newMemoryStore()).DailyTotal("2026-05-23"); err != nil {
+		t.Fatalf("a readable store must not fail: %v", err)
 	}
-	if got := NewAccumulator(cfg, &unreadableStore{}).DailyTotal("2026-05-23"); got != (Snapshot{}) {
-		t.Fatalf("got %+v", got)
-	}
-	if !strings.Contains(buf.String(), "not restored") {
-		t.Fatalf("an unreadable store must warn: %q", buf.String())
+	if _, err := NewAccumulator(cfg, &unreadableStore{}).DailyTotal("2026-05-23"); err == nil {
+		t.Fatal("an unreadable store must return an error")
 	}
 }

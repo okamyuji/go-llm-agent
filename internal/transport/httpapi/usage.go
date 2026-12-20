@@ -48,7 +48,13 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		resp.Key = date
 		resp.Date = date
 		if s.billing != nil {
-			resp.Total = s.billing.DailyTotal(date)
+			total, err := s.billing.DailyTotal(date)
+			if err != nil {
+				slog.ErrorContext(r.Context(), "httpapi: daily usage unavailable", "date", date, "err", err)
+				http.Error(w, "usage unavailable", http.StatusInternalServerError)
+				return
+			}
+			resp.Total = total
 		}
 	default:
 		http.Error(w, "session or date query parameter required", http.StatusBadRequest)

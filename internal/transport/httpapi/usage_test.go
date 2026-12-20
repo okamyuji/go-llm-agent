@@ -3,8 +3,11 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -161,6 +164,27 @@ func TestUsageEndpoint_PostRejected(t *testing.T) {
 
 // fakeStore Accumulator 専用の最小モック
 // Append と Query 系を並行で叩くテストでも race-free になるよう sync.RWMutex で保護する
+// unreadableStore 日付の読み出しに失敗する Store
+type unreadableStore struct{ fakeStore }
+
+func (*unreadableStore) QueryDate(context.Context, string) ([]billing.Snapshot, error) {
+	return nil, errors.New("read boom /secret/path")
+}
+
+// TestUsageEndpoint_DateScopeStoreUnreadable 記録を読めないとき、0 を 200 で返さず、内部の文言を出さずに 500 を返すことを検証する
+func TestUsageEndpoint_DateScopeStoreUnreadable(t *testing.T) {
+	acc := billing.NewAccumulator(billing.Config{}, &unreadableStore{})
+	srv := httptest.NewServer(httpapi.New(fakeSvc{}, &config.Config{}, acc).Handler())
+	defer srv.Close()
+
+	res := doGet(t, srv.URL+"/v1/usage?date=2026-05-23")
+	defer func() { _ = res.Body.Close() }()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusInternalServerError || strings.Contains(string(body), "boom") {
+		t.Fatalf("status = %d body = %q, want 500 without internal detail", res.StatusCode, body)
+	}
+}
+
 type fakeStore struct {
 	mu    sync.RWMutex
 	items []billing.Snapshot

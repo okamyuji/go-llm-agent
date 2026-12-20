@@ -49,7 +49,7 @@ func (fakeBilling) Add(_ context.Context, _, _, _ string, _, _ int) (billing.Sna
 
 func (f fakeBilling) SessionTotal(sessionID string) billing.Snapshot { return f.snaps[sessionID] }
 
-func (fakeBilling) DailyTotal(string) billing.Snapshot { return billing.Snapshot{} }
+func (fakeBilling) DailyTotal(string) (billing.Snapshot, error) { return billing.Snapshot{}, nil }
 
 func runSlashREPL(t *testing.T, svc agent.Service, opt cliui.Options, input string) string {
 	t.Helper()
