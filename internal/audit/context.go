@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"regexp"
+	"strconv"
 )
 
 type sessionIDKey struct{}
@@ -21,9 +22,20 @@ func SessionIDFrom(ctx context.Context) string {
 	return v
 }
 
+// validSessionID WAL のディレクトリ名と Iggy の topic 名に使えるか。
+// Iggy は u32 として読める名前を数値 ID とみなす（iggy_common 0.12.0 の Identifier::from_str）ため、
+// "7" のような ID は別の topic を指してしまう。u32 に収まる数字だけの ID は使わない
+func validSessionID(id string) bool {
+	if !sessionIDPattern.MatchString(id) {
+		return false
+	}
+	_, err := strconv.ParseUint(id, 10, 32)
+	return err != nil
+}
+
 // NormalizeSessionID 規則に合わない ID を run-<runID> に置き換える。第 2 戻り値は置き換えたか
 func NormalizeSessionID(id, runID string) (string, bool) {
-	if sessionIDPattern.MatchString(id) {
+	if validSessionID(id) {
 		return id, false
 	}
 	return "run-" + runID, true

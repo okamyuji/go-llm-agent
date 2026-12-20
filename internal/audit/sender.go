@@ -8,7 +8,8 @@ package audit
 // - message_expiry はマイクロ秒の u64。JSON 数値で u64 の最大値まで受け付ける（2^53 超も実測で可）。
 //   0 = サーバー既定、u64::MAX = 無期限。90 日 = 90*24*60*60*1_000_000 = 7776000000000 マイクロ秒
 // - GET /streams/{stream_id} と GET .../topics/{topic_id} の {stream_id}/{topic_id} は Identifier で、
-//   数値としてパースできなければ名前として扱われる（core/common/src/types/identifier/mod.rs の FromStr）。ストリーム名・トピック名をそのまま使ってよい
+//   u32 としてパースできれば数値 ID、できなければ名前として扱われる（iggy_common 0.12.0 の Identifier::from_str）。
+//   セッション ID は validSessionID で u32 に読める形を除いてあるので、topic 名としてそのまま使える
 // - POST /streams/{stream}/topics/{topic}/messages {"partitioning":{"kind":"partition_id","value":"AAAAAA=="},"messages":[{"id":0,"payload":"<base64>"}]}
 
 import (
