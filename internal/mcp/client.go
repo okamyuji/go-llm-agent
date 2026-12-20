@@ -189,6 +189,32 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 	if c.closed || c.in == nil {
 		return nil, ErrClientClosed
 	}
+	idRaw, err := c.writeRequest(method, params)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := c.waitLine(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var resp rpcResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("mcp unmarshal: %w", err)
+	}
+	// JSON 表現として完全一致しているかで照合する
+	// (空白差を吸収するため json.Compact を介す方法もあるが、自身で Marshal した値と
+	//  サーバが返す値の照合は同一エンコーダ前提で十分機能する)
+	if !bytes.Equal(resp.ID, idRaw) {
+		return nil, fmt.Errorf("mcp: response id mismatch want=%s got=%s", idRaw, resp.ID)
+	}
+	if resp.Error != nil {
+		return nil, fmt.Errorf("mcp error %d: %s", resp.Error.Code, resp.Error.Message)
+	}
+	return resp.Result, nil
+}
+
+// writeRequest JSON-RPC の要求を 1 行で書き込み、応答との照合に使う ID を返す。呼び出し側が c.mu を保持する
+func (c *Client) writeRequest(method string, params any) (json.RawMessage, error) {
 	id := c.nextID.Add(1)
 	// 仕様 (JSON-RPC 2.0 §4.2) 上 ID は string / number / null のいずれもとり得るため
 	// 数値リテラルとして Marshal した RawMessage を保持し、応答との照合に使う
@@ -212,7 +238,11 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 	if _, err := c.in.Write(append(b, '\n')); err != nil {
 		return nil, fmt.Errorf("mcp write: %w", err)
 	}
+	return idRaw, nil
+}
 
+// waitLine 応答を 1 行待つ。ctx が先に終われば stdin を閉じて子プロセスを止める。呼び出し側が c.mu を保持する
+func (c *Client) waitLine(ctx context.Context) ([]byte, error) {
 	type scanResult struct {
 		ok  bool
 		err error
@@ -261,20 +291,7 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 		}
 		return nil, errors.New("mcp: server closed connection")
 	}
-	var resp rpcResponse
-	if err := json.Unmarshal(sr.raw, &resp); err != nil {
-		return nil, fmt.Errorf("mcp unmarshal: %w", err)
-	}
-	// JSON 表現として完全一致しているかで照合する
-	// (空白差を吸収するため json.Compact を介す方法もあるが、自身で Marshal した値と
-	//  サーバが返す値の照合は同一エンコーダ前提で十分機能する)
-	if !bytes.Equal(resp.ID, idRaw) {
-		return nil, fmt.Errorf("mcp: response id mismatch want=%s got=%s", idRaw, resp.ID)
-	}
-	if resp.Error != nil {
-		return nil, fmt.Errorf("mcp error %d: %s", resp.Error.Code, resp.Error.Message)
-	}
-	return resp.Result, nil
+	return sr.raw, nil
 }
 
 // ListTools tools/list を呼び ToolInfo の配列を返す
