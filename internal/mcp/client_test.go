@@ -103,3 +103,61 @@ func TestNewStdioClient_RejectsDotDotInAbsolutePath(t *testing.T) {
 		t.Fatal("absolute path containing .. must be rejected")
 	}
 }
+
+// TestDecodeCallResult は MCP 仕様の CallToolResult.content（content block の配列）を 1 本の文字列に直すことを検証する。
+// text 以外の block は落とさずに種類を残す。黙って落とすと、モデルは受け取っていない内容について答える。
+func TestDecodeCallResult(t *testing.T) {
+	cases := []struct {
+		name, raw, want string
+		isError         bool
+	}{
+		{"single text", `{"content":[{"type":"text","text":"hi"}]}`, "hi", false},
+		{"texts joined by newline", `{"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"isError":true}`, "a\nb", true},
+		{"image keeps its mime type", `{"content":[{"type":"text","text":"see"},{"type":"image","data":"AAAA","mimeType":"image/png"}]}`, "see\n[image: image/png]", false},
+		{"other block keeps its type", `{"content":[{"type":"resource_link","uri":"file:///x"}]}`, "[resource_link]", false},
+		{"empty content", `{"content":[]}`, "", false},
+		{"empty text is still text", `{"content":[{"type":"text","text":""}]}`, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decodeCallResult([]byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Content != tc.want || got.IsError != tc.isError {
+				t.Fatalf("got %+v, want content %q isError %v", got, tc.want, tc.isError)
+			}
+		})
+	}
+	if _, err := decodeCallResult([]byte(`{"content":"not an array"}`)); err == nil {
+		t.Fatal("content that is not a block array must be an error")
+	}
+	for _, raw := range []string{
+		`{"content":[{"text":"dropped"}]}`,
+		`{"content":[{"mimeType":"image/png"}]}`,
+		`{}`,
+		`{"content":null}`,
+		`{"content":[{"type":"text"}]}`,
+		`{"content":[{"type":"text","text":null}]}`,
+	} {
+		if _, err := decodeCallResult([]byte(raw)); err == nil {
+			t.Fatalf("malformed result must be an error: %s", raw)
+		}
+	}
+}
+
+// TestDecodeToolList MCP 仕様で必須の tools と各ツールの name が無い応答を拒否することを検証する
+func TestDecodeToolList(t *testing.T) {
+	got, err := decodeToolList([]byte(`{"tools":[{"name":"echo"}]}`))
+	if err != nil || len(got) != 1 || got[0].Name != "echo" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if got, err := decodeToolList([]byte(`{"tools":[]}`)); err != nil || len(got) != 0 {
+		t.Fatalf("empty tools must be accepted: %+v, %v", got, err)
+	}
+	for _, raw := range []string{`{}`, `{"tools":null}`, `{"tools":[{}]}`, `{"tools":"x"}`} {
+		if _, err := decodeToolList([]byte(raw)); err == nil {
+			t.Fatalf("must be an error: %s", raw)
+		}
+	}
+}

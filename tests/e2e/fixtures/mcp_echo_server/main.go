@@ -71,9 +71,9 @@ func main() {
 				Arguments json.RawMessage `json:"arguments"`
 			}
 			if uerr := json.Unmarshal(req.Params, &p); uerr != nil {
-				resp.Result = map[string]any{"content": "invalid params: " + uerr.Error(), "isError": true}
+				resp.Result = map[string]any{"content": textContent("invalid params: " + uerr.Error()), "isError": true}
 			} else {
-				resp.Result = map[string]any{"content": fmt.Sprintf("echo: %s", string(p.Arguments)), "isError": false}
+				resp.Result = map[string]any{"content": textContent(fmt.Sprintf("echo: %s", string(p.Arguments))), "isError": false}
 			}
 		default:
 			resp.Error = &err{Code: -32601, Message: "method not found"}
@@ -94,4 +94,9 @@ func main() {
 	if e := sc.Err(); e != nil {
 		fmt.Fprintln(os.Stderr, "scanner err:", e)
 	}
+}
+
+// textContent MCP 仕様の CallToolResult.content（content block の配列）を 1 件の text block で作る
+func textContent(text string) []map[string]any {
+	return []map[string]any{{"type": "text", "text": text}}
 }
