@@ -114,14 +114,20 @@ func (e *Emitter) wal(sessionID string) (*walFile, error) {
 	return w, nil
 }
 
-func (e *Emitter) sessionFor(ctx context.Context) string {
-	id, replaced := NormalizeSessionID(SessionIDFrom(ctx), e.runID)
+// sessionFor 本文に書く session_id と、WAL と topic に使うキーを返す
+func (e *Emitter) sessionFor(ctx context.Context) (body, key string) {
+	given := SessionIDFrom(ctx)
+	key, replaced := NormalizeSessionID(given, e.runID)
 	if replaced {
-		if _, loaded := e.warned.LoadOrStore(id, true); !loaded {
-			slog.Warn("audit: session id missing or invalid, using fallback", "session_id", id)
+		if _, loaded := e.warned.LoadOrStore(key, true); !loaded {
+			slog.Warn("audit: session id missing or invalid, using fallback", "session_id", key)
 		}
 	}
-	return id
+	// 数字だけの ID は topic 名にできないだけで、本文に残しても安全な文字しか含まない
+	if replaced && sessionIDPattern.MatchString(given) {
+		return given, key
+	}
+	return key, key
 }
 
 func (e *Emitter) emit(ctx context.Context, ev Event) {
@@ -137,9 +143,10 @@ func (e *Emitter) emit(ctx context.Context, ev Event) {
 	ev.V = 1
 	ev.ID = uuid.NewString()
 	ev.RunID = e.runID
-	ev.SessionID = e.sessionFor(ctx)
+	var key string
+	ev.SessionID, key = e.sessionFor(ctx)
 	ev.TS = time.Now().UTC()
-	w, err := e.wal(ev.SessionID)
+	w, err := e.wal(key)
 	if err != nil {
 		slog.Error("audit: open wal failed, event dropped", "err", err)
 		return
