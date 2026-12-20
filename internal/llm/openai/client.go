@@ -54,11 +54,12 @@ func New(o Options) *Client {
 func (c *Client) Name() string { return "openai" }
 
 type chatPayload struct {
-	Model      string            `json:"model"`
-	Messages   []chatPayloadMsg  `json:"messages"`
-	Stream     bool              `json:"stream"`
-	Tools      []chatPayloadTool `json:"tools,omitempty"`
-	ToolChoice any               `json:"tool_choice,omitempty"`
+	Model         string             `json:"model"`
+	Messages      []chatPayloadMsg   `json:"messages"`
+	Stream        bool               `json:"stream"`
+	StreamOptions *llm.StreamOptions `json:"stream_options,omitempty"`
+	Tools         []chatPayloadTool  `json:"tools,omitempty"`
+	ToolChoice    any                `json:"tool_choice,omitempty"`
 }
 
 type chatPayloadMsg struct {
@@ -193,7 +194,7 @@ func messageContent(m llm.Message) any {
 }
 
 func toPayload(req llm.ChatRequest, stream bool) chatPayload {
-	p := chatPayload{Model: req.Model, Stream: stream}
+	p := chatPayload{Model: req.Model, Stream: stream, StreamOptions: llm.UsageStreamOptions(stream)}
 	for _, m := range req.Messages {
 		pm := chatPayloadMsg{Role: string(m.Role), Content: messageContent(m), Name: m.Name, ToolCallID: m.ToolCallID}
 		for _, tc := range m.ToolCalls {
