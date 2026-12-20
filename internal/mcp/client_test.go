@@ -116,6 +116,7 @@ func TestDecodeCallResult(t *testing.T) {
 		{"image keeps its mime type", `{"content":[{"type":"text","text":"see"},{"type":"image","data":"AAAA","mimeType":"image/png"}]}`, "see\n[image: image/png]", false},
 		{"other block keeps its type", `{"content":[{"type":"resource_link","uri":"file:///x"}]}`, "[resource_link]", false},
 		{"empty content", `{"content":[]}`, "", false},
+		{"empty text is still text", `{"content":[{"type":"text","text":""}]}`, "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -136,9 +137,11 @@ func TestDecodeCallResult(t *testing.T) {
 		`{"content":[{"mimeType":"image/png"}]}`,
 		`{}`,
 		`{"content":null}`,
+		`{"content":[{"type":"text"}]}`,
+		`{"content":[{"type":"text","text":null}]}`,
 	} {
 		if _, err := decodeCallResult([]byte(raw)); err == nil {
-			t.Fatalf("missing content or block type must be an error: %s", raw)
+			t.Fatalf("malformed result must be an error: %s", raw)
 		}
 	}
 }

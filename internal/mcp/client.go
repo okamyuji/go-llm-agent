@@ -348,9 +348,9 @@ func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (C
 func decodeCallResult(raw []byte) (CallResult, error) {
 	var r struct {
 		Content *[]struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			MimeType string `json:"mimeType"`
+			Type     string  `json:"type"`
+			Text     *string `json:"text"`
+			MimeType string  `json:"mimeType"`
 		} `json:"content"`
 		IsError bool `json:"isError"`
 	}
@@ -366,7 +366,10 @@ func decodeCallResult(raw []byte) (CallResult, error) {
 		case b.Type == "":
 			return CallResult{}, errors.New("content block has no type")
 		case b.Type == "text":
-			parts = append(parts, b.Text)
+			if b.Text == nil {
+				return CallResult{}, errors.New("text content block has no text")
+			}
+			parts = append(parts, *b.Text)
 		case b.MimeType != "":
 			parts = append(parts, fmt.Sprintf("[%s: %s]", b.Type, b.MimeType))
 		default:
