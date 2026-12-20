@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -79,5 +80,26 @@ func TestDailyTotalRestoresBeforeFirstAdd(t *testing.T) {
 	}
 	if got := NewAccumulator(cfg, store).DailyTotal("2026-05-23").InputTokens; got != 42 {
 		t.Fatalf("daily total right after restart = %d, want 42", got)
+	}
+}
+
+// TestDailyTotalWarnsOnlyWhenRestoreFails 読み直しに失敗したときだけ警告を出すことを検証する。
+// slog の既定を差し替えるので t.Parallel にしない
+func TestDailyTotalWarnsOnlyWhenRestoreFails(t *testing.T) {
+	var buf strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
+
+	cfg := Config{Now: fixedNow("2026-05-23")}
+	NewAccumulator(cfg, newMemoryStore()).DailyTotal("2026-05-23")
+	if buf.Len() != 0 {
+		t.Fatalf("a readable store must not warn: %s", buf.String())
+	}
+	if got := NewAccumulator(cfg, &unreadableStore{}).DailyTotal("2026-05-23"); got != (Snapshot{}) {
+		t.Fatalf("got %+v", got)
+	}
+	if !strings.Contains(buf.String(), "not restored") {
+		t.Fatalf("an unreadable store must warn: %q", buf.String())
 	}
 }
