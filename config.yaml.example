@@ -354,7 +354,7 @@ safety:
         replacement: "[REDACTED:IPV4]"
 
 audit:
-  # Apache Iggy の REST URL。PAT は環境変数 IGGY_PAT で渡す（未設定なら監査は無効）
+  # Apache Iggy 0.10 以降の REST URL。PAT は環境変数 IGGY_PAT で渡す（未設定なら監査は無効）
   iggy_url: http://127.0.0.1:3000
   wal_dir: ""  # 空なら $HOME/.go-llm-agent/audit-wal
   stream: agent-audit

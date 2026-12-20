@@ -1,12 +1,12 @@
 package audit
 
-// Iggy 0.8.0 REST（確認元: https://raw.githubusercontent.com/apache/iggy/server-0.8.0/core/server/server.http）
+// Iggy 0.10 REST（確認元: iggy_common 0.12.0 の src/http/topics/create_topic.rs と src/http/options.rs、apache/iggy:0.10.0 サーバーで実測）
 // - POST /personal-access-tokens/login {"token": "..."} → access_token.token
-// - POST /streams のボディは {"name": "..."} のみ。stream_id は不要（server.http 212-218 行）
-// - POST /streams/{stream}/topics {"name","partitions_count","compression_algorithm":"none","max_topic_size":0,"message_expiry":N}（server.http 246-256 行）
-// - message_expiry はマイクロ秒の u64（JSON 数値）。文字列は受け付けない
-//   （core/common/src/utils/expiry.rs の IggyExpiry::deserialize は deserialize_u64 のみ実装、visit_u64 以外は未実装）。
-//   0 = ServerDefault、u64::MAX = NeverExpire。90 日 = 90*24*60*60*1_000_000 = 7776000000000 マイクロ秒
+// - POST /streams のボディは {"name": "..."} のみ
+// - POST /streams/{stream}/topics {"name","partitions_count","options":{"compression_algorithm":"none","message_expiry":N}}
+//   0.10 は topic の設定を options の中だけで受け付け、トップレベルの compression_algorithm は invalid_command (400) で拒否する
+// - message_expiry はマイクロ秒の u64。JSON 数値で u64 の最大値まで受け付ける（2^53 超も実測で可）。
+//   0 = サーバー既定、u64::MAX = 無期限。90 日 = 90*24*60*60*1_000_000 = 7776000000000 マイクロ秒
 // - GET /streams/{stream_id} と GET .../topics/{topic_id} の {stream_id}/{topic_id} は Identifier で、
 //   数値としてパースできなければ名前として扱われる（core/common/src/types/identifier/mod.rs の FromStr）。ストリーム名・トピック名をそのまま使ってよい
 // - POST /streams/{stream}/topics/{topic}/messages {"partitioning":{"kind":"partition_id","value":"AAAAAA=="},"messages":[{"id":0,"payload":"<base64>"}]}
@@ -142,7 +142,7 @@ func (c *iggyClient) ensureStream(ctx context.Context) error {
 	return fmt.Errorf("iggy create stream: status %d", code)
 }
 
-// expiryJSONValue message_expiry はマイクロ秒の JSON 数値（文字列不可、Step 0 参照）。
+// expiryJSONValue message_expiry をマイクロ秒の JSON 数値で返す。
 // c.expiry は NewEmitter で検証済みのため、ここでの ParseUint は失敗しない
 func (c *iggyClient) expiryJSONValue() uint64 {
 	n, _ := strconv.ParseUint(c.expiry, 10, 64)
@@ -161,7 +161,8 @@ func (c *iggyClient) ensureTopic(ctx context.Context, topic string) error {
 		return nil
 	}
 	code, body, err := c.do(ctx, http.MethodPost, "/streams/"+c.stream+"/topics", map[string]any{
-		"name": topic, "partitions_count": 1, "compression_algorithm": "none", "max_topic_size": 0, "message_expiry": c.expiryJSONValue(),
+		"name": topic, "partitions_count": 1,
+		"options": map[string]any{"compression_algorithm": "none", "message_expiry": c.expiryJSONValue()},
 	})
 	if err != nil {
 		return err

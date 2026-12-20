@@ -342,3 +342,42 @@ func TestSenderRunBackoffGrowsOnRepeatedFailure(t *testing.T) {
 		t.Fatalf("backoff must roughly double: gap1=%v gap2=%v", gap1, gap2)
 	}
 }
+
+// TestEnsureTopicSendsIggy010OptionsBody は topic 作成のボディを Iggy 0.10 の形で送ることを検証する。
+// 0.10 はトップレベルの compression_algorithm を invalid_command (400) で拒否し、設定は options の中だけで受け付ける。
+func TestEnsureTopicSendsIggy010OptionsBody(t *testing.T) {
+	for _, expiry := range []string{"0", "7776000000000", "18446744073709551615"} {
+		t.Run(expiry, func(t *testing.T) {
+			var body map[string]json.RawMessage
+			mux := loginOKMux()
+			mux.HandleFunc("GET /streams/{s}/topics/{t}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
+			mux.HandleFunc("POST /streams/{s}/topics", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if _, legacy := body["compression_algorithm"]; legacy {
+					w.WriteHeader(400)
+					return
+				}
+				w.WriteHeader(200)
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			c := newIggyClient(srv.URL, "pat", "s", expiry)
+			if err := c.ensureTopic(context.Background(), "run-1"); err != nil {
+				t.Fatalf("ensureTopic: %v", err)
+			}
+			var opts struct {
+				Compression string          `json:"compression_algorithm"`
+				Expiry      json.RawMessage `json:"message_expiry"`
+			}
+			if err := json.Unmarshal(body["options"], &opts); err != nil {
+				t.Fatalf("options must be an object: %v (body=%v)", err, body)
+			}
+			if opts.Compression != "none" || string(opts.Expiry) != expiry {
+				t.Fatalf("options = %+v, want compression none and message_expiry %s", opts, expiry)
+			}
+			if string(body["name"]) != `"run-1"` || string(body["partitions_count"]) != "1" {
+				t.Fatalf("name/partitions_count = %s/%s", body["name"], body["partitions_count"])
+			}
+		})
+	}
+}

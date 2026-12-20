@@ -17,7 +17,7 @@ const (
 	KindUsage       Kind = "usage"
 )
 
-// MaxPayloadBytes Iggy 0.8.0 の MAX_PAYLOAD_SIZE と同じ
+// MaxPayloadBytes Iggy 0.10 (iggy_common 0.12.0 の iggy_message.rs) の MAX_PAYLOAD_SIZE と同じ
 const MaxPayloadBytes = 64 * 1000 * 1000
 
 // Event 監査イベント 1 件。schema/event.schema.json v1 に対応する

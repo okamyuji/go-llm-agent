@@ -17,7 +17,7 @@ import (
 	"github.com/okamyuji/go-llm-agent/internal/safety"
 )
 
-// defaultExpiry message_expiry の既定値 (90 日、マイクロ秒)。Iggy 0.8.0 は u64 を要求する
+// defaultExpiry message_expiry の既定値 (90 日、マイクロ秒)。Iggy は u64 を要求する
 const defaultExpiry = "7776000000000"
 
 // Options Emitter の設定
