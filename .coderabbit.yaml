@@ -1,0 +1,8 @@
+reviews:
+  path_instructions:
+    - path: "internal/audit/**"
+      instructions: |
+        Settled decisions. Do not raise these again.
+        - Iggy reads a path segment that parses as u32 as a numeric ID. New session IDs of that shape fall back to run-<runID> before they reach a WAL directory or topic name. WAL directories with numeric names that an older build left behind are read back without that check. Accepted: no such directory exists in practice, no new one can be created, and the event body keeps the real session_id, so nothing is lost.
+        - The audit stream name from config is not checked for a numeric-only value. Accepted: the default is agent-audit and only the local user writes the config.
+        - Send failures are logged once when sending stops and once when it recovers, not on every retry. This keeps the chat REPL readable while Iggy is down.

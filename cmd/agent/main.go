@@ -32,11 +32,14 @@ var shutdownTelemetry obs.Shutdown = func(context.Context) error { return nil }
 // (buildAuditEmitter, cmd/agent/deps.go)。 nil でも Shutdown はレシーバ側で no-op
 var auditEmitter *audit.Emitter
 
+// shutdownTimeout 監査とテレメトリの終了処理に与える猶予
+var shutdownTimeout = 5 * time.Second
+
 func main() {
 	// runWithShutdown 内で mainEntry を defer 付きで包むことで、
 	// panic でも正常終了でも shutdownTelemetry が必ず走る
 	// os.Exit は defer を実行しないため、main の最終ステップとしてのみ呼ぶ
-	code := runWithShutdown()
+	code := runWithShutdown(mainEntry)
 	if code != 0 {
 		os.Exit(code)
 	}
@@ -44,20 +47,19 @@ func main() {
 
 // runWithShutdown mainEntry を内部関数で実行し、defer で telemetry shutdown を保証する
 // panic でも defer は走るため、obs span/metric の取りこぼしを防ぐ
-func runWithShutdown() int {
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+func runWithShutdown(entry func() int) int {
 	defer func() {
-		if err := shutdownTelemetry(shutdownCtx); err != nil {
+		// 猶予は entry が終わってから数える。先に作ると長い実行で期限切れになり、最終送信を待たない
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := auditEmitter.Shutdown(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "audit shutdown:", err)
+		}
+		if err := shutdownTelemetry(ctx); err != nil {
 			fmt.Fprintln(os.Stderr, "telemetry shutdown:", err)
 		}
 	}()
-	defer func() {
-		if err := auditEmitter.Shutdown(shutdownCtx); err != nil {
-			fmt.Fprintln(os.Stderr, "audit shutdown:", err)
-		}
-	}()
-	return mainEntry()
+	return entry()
 }
 
 // mainEntry サブコマンド処理を内側関数に分離し、defer と shutdown を確実に実行する

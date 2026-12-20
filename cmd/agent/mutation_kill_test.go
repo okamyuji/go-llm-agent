@@ -113,7 +113,7 @@ func TestRunWithShutdown_NoAuditShutdownErrorLogged(t *testing.T) {
 	os.Stderr = w
 	t.Cleanup(func() { os.Stderr = prevStderr })
 
-	runWithShutdown()
+	runWithShutdown(mainEntry)
 
 	if closeErr := w.Close(); closeErr != nil {
 		t.Fatal(closeErr)
@@ -124,5 +124,8 @@ func TestRunWithShutdown_NoAuditShutdownErrorLogged(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "audit shutdown:") {
 		t.Fatalf("Shutdown が nil を返したのに audit shutdown ログが出た: %q", buf.String())
+	}
+	if strings.Contains(buf.String(), "telemetry shutdown:") {
+		t.Fatalf("shutdownTelemetry が nil を返したのに telemetry shutdown ログが出た: %q", buf.String())
 	}
 }
