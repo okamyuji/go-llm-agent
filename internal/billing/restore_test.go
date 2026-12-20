@@ -57,3 +57,18 @@ func (*unreadableStore) QuerySession(context.Context, string) ([]Snapshot, error
 func (*unreadableStore) QueryDate(context.Context, string) ([]Snapshot, error) {
 	return nil, errors.New("read boom")
 }
+
+// TestSumSnapshots 入力、出力、費用をそれぞれ足し、識別の項目は最後の記録のものを残すことを検証する
+func TestSumSnapshots(t *testing.T) {
+	t.Parallel()
+	got := sumSnapshots([]Snapshot{
+		{SessionID: "s", Model: "a", InputTokens: 1, OutputTokens: 2, CostJPY: 0.5},
+		{SessionID: "s", Model: "b", InputTokens: 10, OutputTokens: 20, CostJPY: 1.25},
+	})
+	if got.InputTokens != 11 || got.OutputTokens != 22 || got.CostJPY != 1.75 || got.Model != "b" {
+		t.Fatalf("got %+v", got)
+	}
+	if empty := sumSnapshots(nil); empty != (Snapshot{}) {
+		t.Fatalf("no snapshots must sum to zero: %+v", empty)
+	}
+}
