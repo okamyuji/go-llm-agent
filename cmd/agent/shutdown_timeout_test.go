@@ -36,3 +36,22 @@ func TestRunWithShutdownGivesFullGraceAfterLongRun(t *testing.T) {
 		t.Fatalf("shutdown context already done after a long run: %v", ctxErr)
 	}
 }
+
+// 監査の最終送信は数秒かかることがあるので、既定の猶予は 5 秒を保つ
+func TestRunWithShutdownDefaultGraceIsFiveSeconds(t *testing.T) {
+	prevTel, prevEmitter := shutdownTelemetry, auditEmitter
+	t.Cleanup(func() { shutdownTelemetry, auditEmitter = prevTel, prevEmitter })
+	auditEmitter = nil
+	var left time.Duration
+	shutdownTelemetry = func(ctx context.Context) error {
+		deadline, _ := ctx.Deadline()
+		left = time.Until(deadline)
+		return nil
+	}
+
+	runWithShutdown(func() int { return 0 })
+
+	if left < 4*time.Second || left > 5*time.Second {
+		t.Fatalf("shutdown grace left = %v, want about 5s", left)
+	}
+}
