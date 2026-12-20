@@ -343,6 +343,8 @@ func decodeCallResult(raw []byte) (CallResult, error) {
 	parts := make([]string, 0, len(r.Content))
 	for _, b := range r.Content {
 		switch {
+		case b.Type == "":
+			return CallResult{}, errors.New("content block has no type")
 		case b.Type == "text":
 			parts = append(parts, b.Text)
 		case b.MimeType != "":

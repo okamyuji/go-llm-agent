@@ -131,4 +131,12 @@ func TestDecodeCallResult(t *testing.T) {
 	if _, err := decodeCallResult([]byte(`{"content":"not an array"}`)); err == nil {
 		t.Fatal("content that is not a block array must be an error")
 	}
+	for _, raw := range []string{
+		`{"content":[{"text":"dropped"}]}`,
+		`{"content":[{"mimeType":"image/png"}]}`,
+	} {
+		if _, err := decodeCallResult([]byte(raw)); err == nil {
+			t.Fatalf("block without type must be an error: %s", raw)
+		}
+	}
 }
