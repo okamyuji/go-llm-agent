@@ -82,10 +82,19 @@ func newStubIggy(failSends int32) *stubIggy {
 		w.WriteHeader(200)
 	})
 	mux.HandleFunc("POST /streams/{s}/topics", func(w http.ResponseWriter, r *http.Request) {
+		var raw map[string]json.RawMessage
+		_ = json.NewDecoder(r.Body).Decode(&raw)
+		// Iggy 0.10 は name、partitions_count、options 以外のトップレベルのキーを 400 で拒否する
+		for k := range raw {
+			if k != "name" && k != "partitions_count" && k != "options" {
+				w.WriteHeader(400)
+				return
+			}
+		}
 		var b struct {
 			Name string `json:"name"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
+		_ = json.Unmarshal(raw["name"], &b.Name)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.topics[b.Name] {

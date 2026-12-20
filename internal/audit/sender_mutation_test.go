@@ -344,7 +344,7 @@ func TestSenderRunBackoffGrowsOnRepeatedFailure(t *testing.T) {
 }
 
 // TestEnsureTopicSendsIggy010OptionsBody は topic 作成のボディを Iggy 0.10 の形で送ることを検証する。
-// 0.10 はトップレベルの compression_algorithm を invalid_command (400) で拒否し、設定は options の中だけで受け付ける。
+// 0.10 は name、partitions_count、options 以外のトップレベルのキーを invalid_command (400) で拒否する。
 func TestEnsureTopicSendsIggy010OptionsBody(t *testing.T) {
 	for _, expiry := range []string{"0", "7776000000000", "18446744073709551615"} {
 		t.Run(expiry, func(t *testing.T) {
@@ -353,9 +353,11 @@ func TestEnsureTopicSendsIggy010OptionsBody(t *testing.T) {
 			mux.HandleFunc("GET /streams/{s}/topics/{t}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
 			mux.HandleFunc("POST /streams/{s}/topics", func(w http.ResponseWriter, r *http.Request) {
 				_ = json.NewDecoder(r.Body).Decode(&body)
-				if _, legacy := body["compression_algorithm"]; legacy {
-					w.WriteHeader(400)
-					return
+				for k := range body {
+					if k != "name" && k != "partitions_count" && k != "options" {
+						w.WriteHeader(400)
+						return
+					}
 				}
 				w.WriteHeader(200)
 			})
